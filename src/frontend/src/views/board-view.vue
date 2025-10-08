@@ -17,7 +17,7 @@
               <font-awesome-icon :icon="['fas', 'user']" class="turn-icon" />
               <span class="turn-text">Turn: {{ currPLayer.name }}</span>
             </div>
-            <div class="game-stats">
+          <div class="game-stats">
               <div class="stat-item">
                 <font-awesome-icon :icon="['fas', 'users']" class="stat-icon" />
                 <span>{{ board.players.length }} Players</span>
@@ -38,6 +38,10 @@
               <font-awesome-icon :icon="['fas', 'arrow-right']" class="btn-icon" />
               <span>Pass Turn</span>
             </button>
+          <button class="control-btn end-btn" @click="requestEndGame">
+            <font-awesome-icon :icon="['fas', 'flag-checkered']" class="btn-icon" />
+            <span>End Game</span>
+          </button>
           </div>
         </div>
 
@@ -45,6 +49,14 @@
       </div>
 
       <updateMsgModal :updates="updates" v-if="updates.length" />
+
+      <endGameModal
+        v-if="isEndGameOpen && board?.pendingEndGame"
+        :players="board.players"
+        :votes="board.pendingEndGame.votes"
+        @vote="handleEndGameVote"
+        @close="isEndGameOpen = false"
+      />
 
       <div>
         <div class="bg" v-if="currCard.type || msg">
@@ -75,7 +87,7 @@ import tileCmp from '../cmps/tiles/tile-cmp.vue'
 import communityCmp from '../cmps/tiles/community-cmp.vue'
 import incomeCmp from '../cmps/tiles/income-cmp.vue'
 import railroadCmp from '../cmps/tiles/railroad-cmp.vue'
-import chanceCmp from '../cmps/tiles/chancee-cmp.vue'
+import chanceCmp from '../cmps/tiles/chance-cmp.vue'
 import jailCmp from '../cmps/tiles/jail-cmp.vue'
 import electricCmp from '../cmps/tiles/electric-cmp.vue'
 import parkingCmp from '../cmps/tiles/parking-cmp.vue'
@@ -88,6 +100,7 @@ import utilityCard from '../cmps/cards/utility-card.vue'
 import readingRailroadCard from '../cmps/cards/reading-railroad-card.vue'
 import modal from '../cmps/modals/modal-cmps.vue'
 import updateMsgModal from '../cmps/modals/update-msg-modal.vue'
+import endGameModal from '../cmps/modals/end-game-modal.vue'
 import { utilService } from '../services/util.service'
 
 export default {
@@ -111,6 +124,7 @@ export default {
     readingRailroadCard,
     modal,
     updateMsgModal,
+    endGameModal,
   },
   data() {
     return {
@@ -118,6 +132,7 @@ export default {
       msg: '',
       turn: null,
       currCard: {},
+      isEndGameOpen: false,
       isNextPayByDice: {
         isTrue: false,
         payTo: null,
@@ -159,6 +174,23 @@ export default {
     tryDouble() {
       console.log('try double')
       this.closeModal()
+    },
+    requestEndGame() {
+      this.isEndGameOpen = true
+      if (!this.board?.pendingEndGame) {
+        this.$store.dispatch({ type: 'requestEndGame' })
+      }
+    },
+    async handleEndGameVote(vote) {
+      const playerId = this.currPLayer._id
+      const result = await this.$store.dispatch({ type: 'voteEndGame', playerId, vote })
+      if (result === 'approved') {
+        this.isEndGameOpen = false
+        this.$router.push('/')
+      } else if (result === 'rejected') {
+        this.isEndGameOpen = false
+        this.showUpdate('End game vote rejected')
+      }
     },
     async payToJail() {
       console.log('pay to jail')

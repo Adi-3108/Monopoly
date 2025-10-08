@@ -5,7 +5,7 @@ export default {
   state: {
     board: null,
     boards: null,
-    currDice: [],
+    // Keep dice only on the board object
   },
   getters: {
     board(state) {
@@ -18,7 +18,7 @@ export default {
       return state.board.doubleCount
     },
     currDice(state) {
-      return state.board.currDice
+      return state.board?.currDice
     },
     cards(state) {
       return state.board?.cards
@@ -47,6 +47,53 @@ export default {
     },
   },
   actions: {
+    async requestEndGame({ state, commit, getters }) {
+      try {
+        let copyBoard = JSON.parse(JSON.stringify(state.board))
+        const votes = {}
+        copyBoard.players.forEach((p) => (votes[p._id] = null))
+        copyBoard.pendingEndGame = {
+          requestedBy: copyBoard.currPLayer._id,
+          votes,
+          createdAt: Date.now(),
+        }
+        await boardService.save(copyBoard)
+        commit({ type: 'setBoard', board: copyBoard })
+      } catch (err) {
+        console.log('cannot request end game', err)
+      }
+    },
+    async voteEndGame({ state, commit, getters }, { playerId, vote }) {
+      try {
+        let copyBoard = JSON.parse(JSON.stringify(state.board))
+        if (!copyBoard.pendingEndGame) return 'no-pending'
+        copyBoard.pendingEndGame.votes[playerId] = !!vote
+        // If any voted no -> cancel end game
+        const votesArray = Object.values(copyBoard.pendingEndGame.votes)
+        if (votesArray.includes(false)) {
+          copyBoard.pendingEndGame = null
+          await boardService.save(copyBoard)
+          commit({ type: 'setBoard', board: copyBoard })
+          return 'rejected'
+        }
+        // If all voted yes (no nulls) -> end game
+        const allVoted = votesArray.every((v) => v === true)
+        if (allVoted) {
+          const boardId = copyBoard._id
+          // Remove the board and clear from store
+          await boardService.remove(boardId)
+          commit({ type: 'setBoard', board: null })
+          return 'approved'
+        }
+        // Still pending
+        await boardService.save(copyBoard)
+        commit({ type: 'setBoard', board: copyBoard })
+        return 'pending'
+      } catch (err) {
+        console.log('cannot vote end game', err)
+        return 'error'
+      }
+    },
     async getNewBoard({ state, commit, dispatch }, { players }) {
       // This is a local-only game creation - no blockchain transactions are triggered
       console.log('Creating new board locally - no blockchain interactions')
@@ -64,7 +111,6 @@ export default {
       // Local-only dice throw - no blockchain transactions
       console.log('Throwing dice locally - no blockchain interactions')
       let copyBoard = JSON.parse(JSON.stringify(state.board))
-      copyBoard = JSON.parse(JSON.stringify(state.board))
       copyBoard.currDice = dice
       await boardService.save(copyBoard)
       commit({ type: 'setBoard', board: copyBoard })
@@ -627,7 +673,7 @@ export default {
     async getOutOfJail({ state, commit, dispatch }, { playerIdx }) {
       console.log('get out jail', playerIdx)
       try {
-        let copyBoard = JSON.parse(JSON.stringify(state.board))
+        let copyBoard = structuredClone(state.board)
         // copyBoard.currDice = null
         copyBoard.doubleCount = 0
 

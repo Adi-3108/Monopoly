@@ -43,6 +43,19 @@
                   <div class="player-info">
                     <span class="player-name">{{ player.name }}</span>
                     <span class="player-balance">${{ player.balance.toLocaleString() }}</span>
+                    <div class="color-chooser" title="Choose a token color">
+                      <button
+                        v-for="c in colors"
+                        :key="c"
+                        class="color-chip"
+                        :class="{ selected: player.colorToken === c, disabled: isColorUsedByOther(player._id, c) }"
+                        :style="{ backgroundColor: c }"
+                        :disabled="isColorUsedByOther(player._id, c)"
+                        @click="setPlayerColor(player._id, c)"
+                      >
+                        <font-awesome-icon v-if="player.colorToken === c" :icon="['fas','check']" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -50,16 +63,20 @@
 
             <div class="action-buttons">
               <div class="fee-info" v-if="playersToAdd.length >= 2">
-                <p class="fee-text">Game Fee: {{ gameFee }} MONAD</p>
-                <p class="fee-description">(Single entry fee for game creation)</p>
+                <p class="fee-text">Total Fee: {{ totalFee }} MONAD</p>
+                <p class="fee-description">(0.05 MONAD per player × {{ playersToAdd.length }} players)</p>
               </div>
               <button 
                 @click="startGame" 
                 class="start-btn"
-                :disabled="playersToAdd.length < 2"
+                :disabled="playersToAdd.length < 2 || isStarting"
               >
-                Start New Game
+                {{ isStarting ? 'Starting…' : 'Start New Game' }}
               </button>
+              <div v-if="txHash" class="tx-info">
+                <span>Tx:</span>
+                <a :href="txLink" target="_blank" rel="noopener noreferrer">{{ shortTx }}</a>
+              </div>
             </div>
           </div>
         </div>
@@ -101,20 +118,31 @@ export default {
       name: '',
       playersToAdd: [],
       contractFeePerPlayer: '0.05', // Default fallback
+      isStarting: false,
+      txHash: '',
+      colors: ['#ef4444','#f59e0b','#10b981','#3b82f6','#8b5cf6','#ec4899','#14b8a6','#f97316']
     }
   },
   computed: {
     boards() {
       return this.$store.getters.boards
     },
-    gameFee() {
-      if (this.playersToAdd.length < 2) return '0.00';
-      // For the existing contract, it's just the single entry fee
-      return this.feePerPlayer;
-    },
     feePerPlayer() {
       return this.contractFeePerPlayer || '0.05';
     },
+    totalFee() {
+      if (this.playersToAdd.length < 2) return '0.00'
+      const total = parseFloat(this.feePerPlayer) * this.playersToAdd.length
+      return total.toFixed(2)
+    },
+    shortTx() {
+      if (!this.txHash) return ''
+      return this.txHash.slice(0, 10) + '…' + this.txHash.slice(-8)
+    },
+    txLink() {
+      if (!this.txHash) return '#'
+      return `https://testnet.monadexplorer.com/tx/${this.txHash}`
+    }
   },
   async created() {
     await this.$store.dispatch({
@@ -122,20 +150,29 @@ export default {
     })
     console.log(this.boards)
     
-    // Initialize contract address
+    // Initialize contract address (Vite-friendly asset URL)
     try {
-      const addressResponse = await fetch('/src/contract_data/Monopoly-address.json');
-      const addressData = await addressResponse.json();
-      await setContractAddress(addressData.address);
-      console.log('Monopoly contract address set:', addressData.address);
-      
+      const addrUrl = new URL('../contract_data/Monopoly-address.json', import.meta.url)
+      const addressResponse = await fetch(addrUrl)
+      const addressData = await addressResponse.json()
+      await setContractAddress(addressData.address)
+      console.log('Monopoly contract address set:', addressData.address)
       // Load contract fee
-      await this.loadContractFee();
+      await this.loadContractFee()
     } catch (error) {
-      console.error('Failed to load contract address:', error);
+      console.error('Failed to load contract address:', error)
     }
   },
   methods: {
+    isColorUsedByOther(playerId, color) {
+      return this.playersToAdd.some(p => p._id !== playerId && p.colorToken === color)
+    },
+    setPlayerColor(playerId, color) {
+      const idx = this.playersToAdd.findIndex(p => p._id === playerId)
+      if (idx === -1) return
+      if (this.isColorUsedByOther(playerId, color)) return
+      this.playersToAdd[idx].colorToken = color
+    },
     addPlayer() {
       if (this.playersToAdd.length >= 8 || !this.name.trim()) return
       this.playersToAdd.push({
@@ -149,7 +186,7 @@ export default {
         chanceCards: [],
         isInJail: 0,
         balance: 2000,
-        colorToken: utilService.getRandomColor(),
+        colorToken: this.colors.find(c => !this.playersToAdd.some(p => p.colorToken === c)) || utilService.getRandomColor(),
       })
       this.name = ''
     },
@@ -160,24 +197,20 @@ export default {
       if (!this.playersToAdd || this.playersToAdd.length < 2) return
       
       try {
-        // Calculate fee for the number of players
+        this.isStarting = true
+        this.txHash = ''
         const playerCount = this.playersToAdd.length
-        const feePerPlayer = 0.05 // 0.05 MONAD per player
-        const totalFee = feePerPlayer * playerCount
-        
-        console.log(`Starting new game with ${playerCount} players. Fee: ${totalFee} MONAD`)
-        
-        // Call the blockchain transaction
+        console.log(`Starting new game with ${playerCount} players. Fee: ${this.totalFee} MONAD`)
+
         const result = await startNewGame(playerCount)
-        
-        console.log('Blockchain transaction successful:', result)
-        
-        // If blockchain transaction is successful, proceed with local game creation
-        this.getNewBoard()
+        this.txHash = result?.transactionHash || ''
+        await this.getNewBoard()
         
       } catch (error) {
         console.error('Error starting game:', error)
         alert(`Failed to start game: ${error.message}`)
+      } finally {
+        this.isStarting = false
       }
     },
     async getNewBoard() {
@@ -396,6 +429,32 @@ export default {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+}
+
+.color-chooser {
+  display: grid;
+  grid-template-columns: repeat(8, 20px);
+  gap: 6px;
+  margin-top: 8px;
+}
+.color-chip {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid white;
+  box-shadow: 0 0 0 1px rgba(0,0,0,.15);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+}
+.color-chip.selected {
+  box-shadow: 0 0 0 2px #3b82f6;
+}
+.color-chip.disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .player-name {

@@ -400,6 +400,16 @@
               box-shadow: 0 6px 12px rgba(100, 116, 139, 0.3);
             }
           }
+
+          &.end-btn {
+            background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%);
+            color: white;
+
+            &:hover {
+              transform: translateY(-2px);
+              box-shadow: 0 6px 12px rgba(239, 68, 68, 0.3);
+            }
+          }
         }
       }
     }

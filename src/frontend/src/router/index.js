@@ -1,6 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { getCurrentAccount } from '../services/wallet.service'
-import homeView from '../views/home-view.vue'
+import homeView from '../views/Home-view.vue'
 import boardView from '../views/board-view.vue'
 import aboutView from '../views/about-view.vue'
 import playerView from '../views/player-view.vue'
@@ -14,7 +14,8 @@ const router = createRouter({
       path: '/',
       name: 'home',
       component: homeView,
-      meta: { requiresAuth: true }
+      // Home can be open to allow local-only play before wallet connect
+      meta: { requiresAuth: false }
     },
     {
       path: '/connect',
@@ -25,7 +26,8 @@ const router = createRouter({
       path: '/board/:boardId',
       name: 'board',
       component: boardView,
-      meta: { requiresAuth: true },
+      // Board can require wallet only if on-chain mode is enabled
+      meta: { requiresAuth: false },
       children: [
         {
           path: ':playerId',
@@ -41,22 +43,17 @@ const router = createRouter({
   ],
 })
 
-// Navigation guard to check wallet connection
+// Navigation guard can be toggled via route meta or a simple flag
 router.beforeEach(async (to, from, next) => {
-  if (to.meta.requiresAuth) {
-    try {
-      const account = await getCurrentAccount()
-      if (!account) {
-        next('/connect')
-        return
-      }
-    } catch (error) {
-      console.error('Error checking wallet connection:', error)
-      next('/connect')
-      return
-    }
+  if (!to.meta.requiresAuth) return next()
+  try {
+    const account = await getCurrentAccount()
+    if (!account) return next('/connect')
+  } catch (error) {
+    console.error('Error checking wallet connection:', error)
+    return next('/connect')
   }
-  next()
+  return next()
 })
 
 export default router
